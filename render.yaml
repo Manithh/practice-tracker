@@ -3,6 +3,7 @@ services:
     name: practice-tracker
     runtime: docker
     plan: free
+    region: singapore
     envVars:
       - key: DATABASE_URL
         sync: false
