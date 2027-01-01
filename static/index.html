@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Practice Tracker</title>
+<style>
+:root{--bg:#eef3f1;--card:#fff;--ink:#14302b;--line:#c4d3ce;--go:#0f766e;--bad:#b4405a;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#10201d;--card:#182c28;--ink:#e4efec;--line:#34504a;--go:#3fb5a6;--bad:#f08aa0;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:46rem;padding:1.5rem 1rem;background:var(--bg);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
+h1{font:700 2rem Georgia,serif;margin:0 0 1rem}
+h2{font:700 1.2rem Georgia,serif;margin:2rem 0 .5rem}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:.45rem .6rem;min-width:0}
+button{background:var(--go);border-color:var(--go);color:var(--bg);cursor:pointer}
+button.plain{background:none;color:var(--ink);border-color:var(--line)}
+form,.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.grow{flex:1 1 12rem}
+ul{list-style:none;padding:0}
+li{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;padding:.7rem 0;border-bottom:1px solid var(--line)}
+.bar{display:grid;grid-template-columns:8rem 1fr 7rem;gap:.5rem;align-items:center}
+.track{height:.7rem;background:var(--line)}
+.fill{height:100%;background:var(--bad)}
+#msg{color:var(--bad);min-height:1.5rem}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>Practice Tracker</h1>
+<p id="msg" role="status"></p>
+
+<form id="auth">
+  <input class="grow" id="email" type="email" placeholder="Email" required>
+  <input class="grow" id="password" type="password" placeholder="Password (8+ characters)" minlength="8" required>
+  <button value="login">Log in</button>
+  <button value="signup" class="plain">Sign up</button>
+</form>
+
+<main id="app" hidden>
+  <form id="add">
+    <input class="grow" name="title" placeholder="Problem title" maxlength="200" required>
+    <input name="topic" placeholder="Topic, e.g. joins" maxlength="50" required>
+    <select name="difficulty"><option>easy</option><option>medium</option><option>hard</option></select>
+    <select name="status"><option>solved</option><option>revisit</option><option>stuck</option></select>
+    <button>Add problem</button>
+  </form>
+  <h2>Weak topics</h2>
+  <div id="stats"></div>
+  <h2>Problems</h2>
+  <div class="row">
+    <input class="grow" id="search" type="search" placeholder="Search titles">
+    <button class="plain" id="logout">Log out</button>
+  </div>
+  <ul id="list"></ul>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let token = sessionStorage.getItem("token");
+
+function el(tag, text, cls) {
+  const node = document.createElement(tag);
+  node.textContent = text || "";
+  if (cls) node.className = cls;
+  return node;
+}
+
+async function api(path, options = {}) {
+  const headers = { ...options.headers };
+  if (token) headers.Authorization = "Bearer " + token;
+  if (options.json) {
+    headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(options.json);
+  }
+  const res = await fetch(path, { ...options, headers });
+  if (res.status === 401 && path !== "/login") logout();
+  const data = res.status === 204 ? null : await res.json().catch(() => null);
+  if (!res.ok) throw new Error(typeof data?.detail === "string" ? data.detail : "Request failed. Check your details and try again.");
+  return data;
+}
+
+async function run(task) {
+  $("msg").textContent = "";
+  try { await task(); } catch (e) { $("msg").textContent = e.message; }
+}
+
+function show() {
+  $("auth").hidden = !!token;
+  $("app").hidden = !token;
+}
+
+function logout() {
+  token = null;
+  sessionStorage.removeItem("token");
+  $("list").replaceChildren();
+  $("stats").replaceChildren();
+  show();
+}
+
+async function load() {
+  const query = new URLSearchParams({ limit: 100, search: $("search").value });
+  const [problems, stats] = await Promise.all([api("/problems?" + query), api("/stats")]);
+
+  $("stats").replaceChildren(...stats.map(s => {
+    const row = el("div", "", "bar"), track = el("div", "", "track"), fill = el("div", "", "fill");
+    fill.style.width = (100 * s.unsolved / s.total) + "%";
+    track.append(fill);
+    row.append(el("span", s.topic), track, el("span", `${s.unsolved} of ${s.total} open`));
+    return row;
+  }));
+
+  $("list").replaceChildren(...problems.map(p => {
+    const li = el("li"), status = el("select"), del = el("button", "Delete", "plain");
+    ["solved", "revisit", "stuck"].forEach(v => status.append(new Option(v, v)));
+    status.value = p.status;
+    status.onchange = () => run(async () => {
+      await api("/problems/" + p.id, { method: "PUT", json: { ...p, status: status.value } });
+      await load();
+    });
+    del.onclick = () => run(async () => {
+      if (!confirm("Delete " + p.title + "?")) return;
+      await api("/problems/" + p.id, { method: "DELETE" });
+      await load();
+    });
+    li.append(el("span", `${p.title} (${p.topic}, ${p.difficulty})`, "grow"), status, del);
+    return li;
+  }));
+  if (!problems.length) $("list").append(el("li", "No problems to show. Add one with the form at the top."));
+}
+
+$("auth").onsubmit = e => {
+  e.preventDefault();
+  const action = e.submitter?.value || "login";
+  const email = $("email").value, password = $("password").value;
+  run(async () => {
+    if (action === "signup") await api("/users", { method: "POST", json: { email, password } });
+    const data = await api("/login", { method: "POST", body: new URLSearchParams({ username: email, password }) });
+    token = data.access_token;
+    sessionStorage.setItem("token", token);
+    $("password").value = "";
+    show();
+    await load();
+  });
+};
+
+$("add").onsubmit = e => {
+  e.preventDefault();
+  run(async () => {
+    await api("/problems", { method: "POST", json: Object.fromEntries(new FormData(e.target)) });
+    e.target.reset();
+    await load();
+  });
+};
+
+$("search").oninput = () => run(load);
+$("logout").onclick = logout;
+show();
+if (token) run(load);
+</script>
+</body>
+</html>

@@ -3,16 +3,17 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-
 from . import auth, models, schemas
 from .database import get_db
+from pathlib import Path
+from fastapi.responses import FileResponse
 
 app = FastAPI(title="Coding Practice Tracker")
 
 
-@app.get("/")
-def health():
-    return {"status": "ok", "docs": "/docs"}
+@app.get("/", include_in_schema=False)
+def home():
+    return FileResponse(Path(__file__).parent.parent / "static" / "index.html")
 
 
 @app.post("/users", response_model=schemas.UserOut, status_code=201)
