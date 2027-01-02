@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import ForeignKey, String, func
 from sqlalchemy.orm import Mapped, mapped_column
@@ -22,4 +22,5 @@ class Problem(Base):
     difficulty: Mapped[str] = mapped_column(String(10))
     status: Mapped[str] = mapped_column(String(10))
     notes: Mapped[str] = mapped_column(String(2000), default="")
+    review_on: Mapped[date | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())

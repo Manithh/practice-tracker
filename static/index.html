@@ -44,6 +44,8 @@ li{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;padding:.7rem 0;bord
     <select name="status"><option>solved</option><option>revisit</option><option>stuck</option></select>
     <button>Add problem</button>
   </form>
+  <h2>Due today</h2>
+  <ul id="due"></ul>
   <h2>Weak topics</h2>
   <div id="stats"></div>
   <h2>Problems</h2>
@@ -93,13 +95,29 @@ function logout() {
   token = null;
   sessionStorage.removeItem("token");
   $("list").replaceChildren();
+  $("due").replaceChildren();
   $("stats").replaceChildren();
   show();
 }
 
 async function load() {
   const query = new URLSearchParams({ limit: 100, search: $("search").value });
-  const [problems, stats] = await Promise.all([api("/problems?" + query), api("/stats")]);
+  const [problems, stats, due] = await Promise.all([api("/problems?" + query), api("/stats"), api("/problems/due")]);
+
+  $("due").replaceChildren(...due.map(p => {
+    const li = el("li");
+    li.append(el("span", `${p.title} (${p.topic})`, "grow"));
+    for (const [status, label] of [["solved", "Solved it"], ["revisit", "Shaky"], ["stuck", "Stuck"]]) {
+      const button = el("button", label, "plain");
+      button.onclick = () => run(async () => {
+        await api("/problems/" + p.id, { method: "PUT", json: { ...p, status } });
+        await load();
+      });
+      li.append(button);
+    }
+    return li;
+  }));
+  if (!due.length) $("due").append(el("li", "Nothing due today."));
 
   $("stats").replaceChildren(...stats.map(s => {
     const row = el("div", "", "bar"), track = el("div", "", "track"), fill = el("div", "", "fill");
@@ -122,7 +140,7 @@ async function load() {
       await api("/problems/" + p.id, { method: "DELETE" });
       await load();
     });
-    li.append(el("span", `${p.title} (${p.topic}, ${p.difficulty})`, "grow"), status, del);
+    li.append(el("span", `${p.title} (${p.topic}, ${p.difficulty}), next review ${p.review_on}`, "grow"), status, del);
     return li;
   }));
   if (!problems.length) $("list").append(el("li", "No problems to show. Add one with the form at the top."));

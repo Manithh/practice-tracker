@@ -1,14 +1,29 @@
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi.responses import FileResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
 from . import auth, models, schemas
 from .database import get_db
-from pathlib import Path
-from fastapi.responses import FileResponse
 
 app = FastAPI(title="Coding Practice Tracker")
+
+# Days until a problem should be practised again
+REVIEW_DAYS = {"stuck": 1, "revisit": 3, "solved": 14}
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def today() -> date:
+    return datetime.now(IST).date()
+
+
+def next_review(status: str) -> date:
+    return today() + timedelta(days=REVIEW_DAYS[status])
 
 
 @app.get("/", include_in_schema=False)
@@ -46,7 +61,7 @@ def own_problem(problem_id: int, db: Session = Depends(get_db), user=Depends(aut
 
 @app.post("/problems", response_model=schemas.ProblemOut, status_code=201)
 def add_problem(body: schemas.ProblemIn, db: Session = Depends(get_db), user=Depends(auth.current_user)):
-    problem = models.Problem(owner_id=user.id, **body.model_dump())
+    problem = models.Problem(owner_id=user.id, review_on=next_review(body.status), **body.model_dump())
     db.add(problem)
     db.commit()
     return problem
@@ -73,6 +88,14 @@ def list_problems(
     return db.scalars(query.order_by(P.id.desc()).limit(limit).offset(offset)).all()
 
 
+@app.get("/problems/due", response_model=list[schemas.ProblemOut])
+def due_problems(db: Session = Depends(get_db), user=Depends(auth.current_user)):
+    """Problems to practise today, including overdue ones."""
+    P = models.Problem
+    query = select(P).where(P.owner_id == user.id, P.review_on <= today())
+    return db.scalars(query.order_by(P.review_on, P.id)).all()
+
+
 @app.get("/problems/{problem_id}", response_model=schemas.ProblemOut)
 def get_problem(problem=Depends(own_problem)):
     return problem
@@ -82,6 +105,7 @@ def get_problem(problem=Depends(own_problem)):
 def update_problem(body: schemas.ProblemIn, problem=Depends(own_problem), db: Session = Depends(get_db)):
     for key, value in body.model_dump().items():
         setattr(problem, key, value)
+    problem.review_on = next_review(body.status)
     db.commit()
     return problem
 

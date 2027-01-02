@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
@@ -34,6 +34,7 @@ class ProblemIn(BaseModel):
 class ProblemOut(ProblemIn):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    review_on: date | None
     created_at: datetime
 
 

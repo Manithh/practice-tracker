@@ -51,3 +51,16 @@ def test_auth_required_and_duplicate_email(client):
     login(client, "a@example.com")
     again = client.post("/users", json={"email": "a@example.com", "password": "password123"})
     assert again.status_code == 409
+
+
+def test_review_schedule(client):
+    from datetime import timedelta
+
+    from app.main import today
+
+    h = login(client, "a@example.com")
+    r = client.post("/problems", json=PROBLEM, headers=h).json()
+    assert r["review_on"] == str(today() + timedelta(days=1))
+    assert client.get("/problems/due", headers=h).json() == []
+    r = client.put(f"/problems/{r['id']}", json={**PROBLEM, "status": "solved"}, headers=h)
+    assert r.json()["review_on"] == str(today() + timedelta(days=14))
